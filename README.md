@@ -2,7 +2,7 @@
 
 Packs de lieux utilisés par l'application [Masar](https://github.com/b-badis/Masar) (Réglages → Données hors ligne) :
 parkings, stations, grandes surfaces, boulangeries, pharmacies, hôpitaux, mosquées, bornes de recharge,
-radars (servant uniquement à construire des zones radar, jamais affichés) et zones de stationnement payant.
+points servant à construire des zones de danger (jamais affichés) et zones de stationnement payant.
 
 - Fabriqués chaque lundi par GitHub Actions ([`data-packs.yml`](.github/workflows/data-packs.yml)) à partir des
   extraits OpenStreetMap de [Geofabrik](https://download.geofabrik.de/), avec [`tools/build_pack.py`](tools/build_pack.py).
@@ -17,3 +17,8 @@ Données © contributeurs OpenStreetMap, sous licence [ODbL](https://opendatacom
   publiés chaque mois dans la release [`basemap`](../../releases/tag/basemap) ([`basemap.yml`](.github/workflows/basemap.yml)).
 
 Ce dépôt est public pour que l'application puisse télécharger les packs sans compte.
+
+## Licences
+- **Données** : voir [DATA-LICENSE.md](DATA-LICENSE.md). Les packs et cartes dérivés d'OpenStreetMap sont sous
+  **ODbL 1.0** (© contributeurs OpenStreetMap) ; ils doivent rester sous ODbL et citer OpenStreetMap en cas de réutilisation.
+- **Scripts** (`tools/`, `.github/`) : [GPL-3.0](LICENSE).
