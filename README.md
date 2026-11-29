@@ -13,4 +13,7 @@ Données © contributeurs OpenStreetMap, sous licence [ODbL](https://opendatacom
 - Tarifs des parkings : Base nationale des lieux de stationnement (transport.data.gouv.fr) et parkings de la
   Ville de Paris (opendata.paris.fr), rattachés aux parkings OpenStreetMap ([`tools/enrich_parkings.py`](tools/enrich_parkings.py)).
 
+- Fond de carte hors ligne : extraits Protomaps (PMTiles, jusqu'au zoom 14) par région, avec polices Noto et icônes,
+  publiés chaque mois dans la release [`basemap`](../../releases/tag/basemap) ([`basemap.yml`](.github/workflows/basemap.yml)).
+
 Ce dépôt est public pour que l'application puisse télécharger les packs sans compte.

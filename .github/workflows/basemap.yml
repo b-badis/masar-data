@@ -53,7 +53,7 @@ jobs:
       - name: Extraire la région
         run: |
           ./pmtiles extract "https://build.protomaps.com/${{ steps.build.outputs.date }}.pmtiles" \
-            "map-${{ matrix.region }}.pmtiles" --bbox="${{ matrix.bbox }}" --maxzoom=15 --download-threads=8
+            "map-${{ matrix.region }}.pmtiles" --bbox="${{ matrix.bbox }}" --maxzoom=14 --download-threads=8
           ls -la "map-${{ matrix.region }}.pmtiles"
       - name: Description
         run: |
