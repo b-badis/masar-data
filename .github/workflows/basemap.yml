@@ -1,0 +1,150 @@
+name: Fond de carte hors ligne
+
+# Fabrique chaque mois les fonds de carte par région (extraits Protomaps au format PMTiles), avec les polices
+# et icônes nécessaires, et les publie dans la release « basemap » : l'appli les télécharge depuis Réglages.
+on:
+  schedule:
+    - cron: "41 2 3 * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "tools/basemap/**"
+      - ".github/workflows/basemap.yml"
+
+concurrency:
+  group: basemap
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    name: Carte ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - region: ile-de-france
+            label: Île-de-France
+            bbox: "1.40,48.10,3.60,49.26"
+          - region: tunisia
+            label: Tunisie
+            bbox: "7.50,30.20,11.65,37.60"
+    steps:
+      - name: Outil pmtiles (dernière version)
+        run: |
+          tag=$(curl -sI https://github.com/protomaps/go-pmtiles/releases/latest | grep -i '^location:' | sed 's#.*/tag/##' | tr -d '\r')
+          echo "go-pmtiles $tag"
+          curl -fsSL -o pmtiles.tar.gz "https://github.com/protomaps/go-pmtiles/releases/download/${tag}/go-pmtiles_${tag#v}_Linux_x86_64.tar.gz"
+          tar -xzf pmtiles.tar.gz pmtiles
+          ./pmtiles version || true
+      - name: Dernière carte du monde Protomaps
+        id: build
+        run: |
+          for i in $(seq 0 14); do
+            d=$(date -u -d "-$i day" +%Y%m%d)
+            if curl -fsI "https://build.protomaps.com/$d.pmtiles" >/dev/null; then echo "date=$d" >> "$GITHUB_OUTPUT"; echo "carte du $d"; exit 0; fi
+          done
+          echo "Aucune carte récente trouvée" && exit 1
+      - name: Extraire la région
+        run: |
+          ./pmtiles extract "https://build.protomaps.com/${{ steps.build.outputs.date }}.pmtiles" \
+            "map-${{ matrix.region }}.pmtiles" --bbox="${{ matrix.bbox }}" --maxzoom=15 --download-threads=8
+          ls -la "map-${{ matrix.region }}.pmtiles"
+      - name: Description
+        run: |
+          python3 - <<'PY'
+          import json, os
+          region = "${{ matrix.region }}"
+          path = f"map-{region}.pmtiles"
+          bbox = [float(x) for x in "${{ matrix.bbox }}".split(",")]
+          info = {"region": region, "label": "${{ matrix.label }}", "file": path, "bytes": os.path.getsize(path),
+                  "bbox": [bbox[1], bbox[0], bbox[3], bbox[2]], "source": "${{ steps.build.outputs.date }}"}
+          json.dump(info, open(f"map-{region}.info.json", "w"), ensure_ascii=False)
+          print(info)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map-${{ matrix.region }}
+          path: map-${{ matrix.region }}.*
+          retention-days: 3
+
+  assets:
+    name: Polices, icônes et styles
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Styles (clair, sombre ; fr, en, ar)
+        run: |
+          mkdir -p out/styles
+          cd tools/basemap && npm install --no-audit --no-fund && node gen-styles.mjs ../../out/styles
+      - name: Polices et icônes Protomaps
+        run: |
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets assets-src
+          mkdir -p out/fonts out/sprites
+          # Latin, ponctuation, arabe : les plages utiles en France et en Tunisie (quelques Mo au lieu de 60).
+          for font in "Noto Sans Regular" "Noto Sans Medium" "Noto Sans Italic"; do
+            mkdir -p "out/fonts/$font"
+            for range in 0-255 256-511 512-767 768-1023 1536-1791 1792-2047 2048-2303 8192-8447 8448-8703 \
+                         64256-64511 64512-64767 64768-65023 65024-65279 65280-65535; do
+              [ -f "assets-src/fonts/$font/$range.pbf" ] && cp "assets-src/fonts/$font/$range.pbf" "out/fonts/$font/"
+            done
+          done
+          cp assets-src/sprites/v4/light* assets-src/sprites/v4/dark* out/sprites/
+          ls out/sprites; du -sh out/fonts
+          (cd out && zip -qr ../map-assets.zip styles fonts sprites)
+          ls -la map-assets.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map-assets
+          path: map-assets.zip
+          retention-days: 3
+
+  publish:
+    name: Publier
+    needs: [extract, assets]
+    if: always() && needs.assets.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: maps
+          merge-multiple: true
+      - name: Catalogue précédent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download basemap --pattern basemaps.json --dir previous || true
+      - name: Catalogue
+        run: |
+          python3 - <<'PY'
+          import glob, json, datetime, os
+          infos = [json.load(open(p)) for p in sorted(glob.glob("maps/*.info.json"))]
+          now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          for info in infos:
+              info["generated"] = now
+          try:
+              previous = json.load(open("previous/basemaps.json")).get("maps", [])
+          except (OSError, ValueError):
+              previous = []
+          built = {i["region"] for i in infos}
+          infos += [p for p in previous if p["region"] not in built]
+          catalog = {"version": 1, "assets": "map-assets.zip", "assetsBytes": os.path.getsize("maps/map-assets.zip"),
+                     "generated": now, "maps": sorted(infos, key=lambda p: p["label"])}
+          json.dump(catalog, open("maps/basemaps.json", "w"), ensure_ascii=False, indent=1)
+          print(json.dumps(catalog, ensure_ascii=False, indent=1))
+          PY
+      - name: Publier dans la release « basemap »
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view basemap >/dev/null 2>&1 || gh release create basemap --title "Fond de carte hors ligne" \
+            --notes "Cartes par région (Protomaps, © contributeurs OpenStreetMap, ODbL), polices Noto (OFL) et icônes Protomaps. Téléchargées par l'appli depuis Réglages → Données hors ligne." --prerelease
+          gh release upload basemap maps/*.pmtiles maps/map-assets.zip maps/basemaps.json --clobber
