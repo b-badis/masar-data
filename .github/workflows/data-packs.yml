@@ -42,7 +42,7 @@ jobs:
       - name: Outils
         run: pip install osmium==4.*
       - name: Télécharger l'extrait OpenStreetMap
-        run: curl -fsSL --retry 3 -o region.osm.pbf "${{ matrix.url }}"
+        run: curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o region.osm.pbf "${{ matrix.url }}"
       - name: Fabriquer le pack
         run: python tools/build_pack.py region.osm.pbf "pack-${{ matrix.region }}.json.gz" "${{ matrix.region }}" tools/parking_tariffs.json
       - name: Description du pack
@@ -72,6 +72,10 @@ jobs:
         with:
           path: packs
           merge-multiple: true
+      - name: Catalogue précédent
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download data --pattern packs.json --dir previous || true
       - name: Index des packs
         run: |
           python - <<'PY'
@@ -80,6 +84,14 @@ jobs:
           now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           for info in infos:
               info["generated"] = now
+          # Une région en échec cette semaine garde son pack précédent (toujours dans la release).
+          try:
+              previous = json.load(open("previous/packs.json")).get("packs", [])
+          except (OSError, ValueError):
+              previous = []
+          built = {info["region"] for info in infos}
+          infos += [p for p in previous if p["region"] not in built]
+          infos.sort(key=lambda p: p["label"])
           json.dump({"version": 1, "packs": infos}, open("packs/packs.json", "w"), ensure_ascii=False, indent=1)
           print(open("packs/packs.json").read())
           PY
