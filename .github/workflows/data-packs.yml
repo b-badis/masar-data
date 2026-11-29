@@ -53,7 +53,8 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      max-parallel: 8
+      # Geofabrik refuse les téléchargements trop nombreux en même temps.
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.regions.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
@@ -63,20 +64,32 @@ jobs:
       - name: Outils
         run: pip install osmium==4.*
       - name: Télécharger l'extrait OpenStreetMap
-        run: curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o region.osm.pbf "${{ matrix.url }}"
+        run: |
+          for i in 1 2 3 4 5; do
+            curl -fsSL --retry 6 --retry-delay 60 --retry-all-errors -o region.osm.pbf "${{ matrix.url }}" && exit 0
+            echo "Nouvel essai dans $((i * 90)) s" && sleep $((i * 90))
+          done
+          exit 1
       - name: Fabriquer le pack
         run: python tools/build_pack.py region.osm.pbf "pack-${{ matrix.region }}.json.gz" "${{ matrix.region }}" tools/parking_tariffs.json
-      - name: Tarifs officiels des parkings (base nationale, Ville de Paris)
+      # Tarifs officiels : base nationale (toute la France) et Ville de Paris (Île-de-France seulement).
+      # Facultatif : en cas d'échec, le pack garde les tarifs d'OpenStreetMap.
+      - name: Tarifs officiels des parkings
         if: matrix.group == 'france'
+        continue-on-error: true
         run: |
-          curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o bnls.csv \
+          curl -fsSL --compressed --retry 4 --retry-delay 20 --retry-all-errors -o bnls.csv \
             https://transport.data.gouv.fr/resources/78899/download || rm -f bnls.csv
-          curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o paris-parkings.json \
-            "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/stationnement-en-ouvrage/exports/json" \
-            || rm -f paris-parkings.json
+          if [ "${{ matrix.region }}" = "ile-de-france" ]; then
+            curl -fsSL --compressed --retry 4 --retry-delay 20 --retry-all-errors -o paris-parkings.json \
+              "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/stationnement-en-ouvrage/exports/json" \
+              || rm -f paris-parkings.json
+          fi
           [ -f bnls.csv ] || : > bnls.csv
           [ -f paris-parkings.json ] || echo "[]" > paris-parkings.json
-          python tools/enrich_parkings.py "pack-${{ matrix.region }}.json.gz" bnls.csv paris-parkings.json
+          cp "pack-${{ matrix.region }}.json.gz" pack-backup.json.gz
+          python tools/enrich_parkings.py "pack-${{ matrix.region }}.json.gz" bnls.csv paris-parkings.json \
+            || cp pack-backup.json.gz "pack-${{ matrix.region }}.json.gz"
       - name: Description du pack
         run: |
           python - <<'PY'

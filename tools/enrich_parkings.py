@@ -77,6 +77,15 @@ def distance(lat1, lon1, lat2, lon2):
     return math.hypot(dx, dy)
 
 
+def open_text(path, encoding):
+    """Ouvre un fichier texte, compressé (gzip) ou non : certains serveurs renvoient le fichier compressé."""
+    with open(path, "rb") as f:
+        magic = f.read(2)
+    if magic == b"\x1f\x8b":
+        return gzip.open(path, "rt", encoding=encoding)
+    return open(path, encoding=encoding)
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -86,11 +95,12 @@ def main():
     south, west, north, east = pack["bbox"]
     records = []
     if len(sys.argv) > 2:
-        with open(sys.argv[2], encoding="utf-8-sig") as f:
+        with open_text(sys.argv[2], "utf-8-sig") as f:
             records += [r for r in (official(row, "Ylat", "Xlong") for row in csv.DictReader(f, delimiter=";")) if r]
     paris = []
     if len(sys.argv) > 3:
-        paris = [r for r in (official(row, "ylat", "xlong") for row in json.load(open(sys.argv[3], encoding="utf-8"))) if r]
+        with open_text(sys.argv[3], "utf-8") as f:
+            paris = [r for r in (official(row, "ylat", "xlong") for row in json.load(f)) if r]
     # Paris d'abord (plus récent) ; la base nationale complète.
     records = paris + records
     records = [r for r in records if south <= r[0] <= north and west <= r[1] <= east]
