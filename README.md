@@ -10,4 +10,7 @@ radars (servant uniquement à construire des zones radar, jamais affichés) et z
 - Tarifs du stationnement en rue : [`tools/parking_tariffs.json`](tools/parking_tariffs.json), indicatifs.
 
 Données © contributeurs OpenStreetMap, sous licence [ODbL](https://opendatacommons.org/licenses/odbl/).
+- Tarifs des parkings : Base nationale des lieux de stationnement (transport.data.gouv.fr) et parkings de la
+  Ville de Paris (opendata.paris.fr), rattachés aux parkings OpenStreetMap ([`tools/enrich_parkings.py`](tools/enrich_parkings.py)).
+
 Ce dépôt est public pour que l'application puisse télécharger les packs sans compte.

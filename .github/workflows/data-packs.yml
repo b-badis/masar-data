@@ -31,6 +31,7 @@ jobs:
           - region: ile-de-france
             label: Île-de-France
             url: https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf
+            official_parkings: true
           - region: tunisia
             label: Tunisie
             url: https://download.geofabrik.de/africa/tunisia-latest.osm.pbf
@@ -45,6 +46,17 @@ jobs:
         run: curl -fsSL --retry 6 --retry-delay 30 --retry-all-errors -o region.osm.pbf "${{ matrix.url }}"
       - name: Fabriquer le pack
         run: python tools/build_pack.py region.osm.pbf "pack-${{ matrix.region }}.json.gz" "${{ matrix.region }}" tools/parking_tariffs.json
+      - name: Tarifs officiels des parkings (base nationale, Ville de Paris)
+        if: matrix.official_parkings
+        run: |
+          curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o bnls.csv \
+            https://transport.data.gouv.fr/resources/78899/download || rm -f bnls.csv
+          curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o paris-parkings.json \
+            "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/stationnement-en-ouvrage/exports/json" \
+            || rm -f paris-parkings.json
+          [ -f bnls.csv ] || : > bnls.csv
+          [ -f paris-parkings.json ] || echo "[]" > paris-parkings.json
+          python tools/enrich_parkings.py "pack-${{ matrix.region }}.json.gz" bnls.csv paris-parkings.json
       - name: Description du pack
         run: |
           python - <<'PY'
