@@ -26,13 +26,50 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 6
       matrix:
         include:
           - region: ile-de-france
-            label: Île-de-France
+            label: "Île-de-France"
             bbox: "1.40,48.10,3.60,49.26"
+          - region: hauts-de-france
+            label: "Hauts-de-France"
+            bbox: "1.35,48.80,4.30,51.10"
+          - region: normandie
+            label: "Normandie"
+            bbox: "-1.98,48.15,1.85,50.10"
+          - region: grand-est
+            label: "Grand Est"
+            bbox: "3.35,47.40,8.25,50.20"
+          - region: bretagne
+            label: "Bretagne"
+            bbox: "-5.20,47.25,-1.00,48.92"
+          - region: pays-de-la-loire
+            label: "Pays de la Loire"
+            bbox: "-2.60,46.25,0.95,48.60"
+          - region: centre-val-de-loire
+            label: "Centre-Val de Loire"
+            bbox: "0.03,46.33,3.15,48.95"
+          - region: bourgogne-franche-comte
+            label: "Bourgogne-Franche-Comté"
+            bbox: "2.82,46.13,7.17,48.42"
+          - region: nouvelle-aquitaine
+            label: "Nouvelle-Aquitaine"
+            bbox: "-1.82,42.75,2.64,47.20"
+          - region: auvergne-rhone-alpes
+            label: "Auvergne-Rhône-Alpes"
+            bbox: "2.04,44.09,7.21,46.83"
+          - region: occitanie
+            label: "Occitanie"
+            bbox: "-0.35,42.31,4.87,45.07"
+          - region: provence-alpes-cote-d-azur
+            label: "Provence-Alpes-Côte d'Azur"
+            bbox: "4.21,42.96,7.74,45.15"
+          - region: corse
+            label: "Corse"
+            bbox: "8.51,41.31,9.59,43.05"
           - region: tunisia
-            label: Tunisie
+            label: "Tunisie"
             bbox: "7.50,30.20,11.65,37.60"
     steps:
       - name: Outil pmtiles (dernière version)
@@ -62,7 +99,8 @@ jobs:
           region = "${{ matrix.region }}"
           path = f"map-{region}.pmtiles"
           bbox = [float(x) for x in "${{ matrix.bbox }}".split(",")]
-          info = {"region": region, "label": "${{ matrix.label }}", "file": path, "bytes": os.path.getsize(path),
+          group = "tunisia" if region == "tunisia" else "france"
+          info = {"region": region, "label": "${{ matrix.label }}", "group": group, "file": path, "bytes": os.path.getsize(path),
                   "bbox": [bbox[1], bbox[0], bbox[3], bbox[2]], "source": "${{ steps.build.outputs.date }}"}
           json.dump(info, open(f"map-{region}.info.json", "w"), ensure_ascii=False)
           print(info)

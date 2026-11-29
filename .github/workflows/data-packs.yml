@@ -20,21 +20,41 @@ permissions:
   contents: write
 
 jobs:
+  # Liste des régions : la France métropolitaine entière (régions de l'index officiel Geofabrik, lu à chaque
+  # fois pour suivre ses changements) et la Tunisie.
+  regions:
+    name: Liste des régions
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.list.outputs.matrix }}
+    steps:
+      - id: list
+        run: |
+          curl -fsSL --retry 6 --retry-delay 20 --retry-all-errors -o index.json https://download.geofabrik.de/index-v1-nogeom.json
+          python3 - <<'PY'
+          import json, os
+          index = json.load(open("index.json"))
+          overseas = {"guadeloupe", "guyane", "martinique", "mayotte", "reunion"}
+          france = [f["properties"] for f in index["features"]
+                    if f["properties"].get("parent") == "france" and f["properties"]["id"] not in overseas]
+          regions = [{"region": p["id"], "label": p["name"], "url": p["urls"]["pbf"], "group": "france"} for p in france]
+          regions.sort(key=lambda r: r["label"])
+          regions.append({"region": "tunisia", "label": "Tunisie",
+                          "url": "https://download.geofabrik.de/africa/tunisia-latest.osm.pbf", "group": "tunisia"})
+          print(len(regions), "régions :", ", ".join(r["region"] for r in regions))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write("matrix=" + json.dumps({"include": regions}) + "\n")
+          PY
+
   pack:
     name: Pack ${{ matrix.label }}
+    needs: regions
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - region: ile-de-france
-            label: Île-de-France
-            url: https://download.geofabrik.de/europe/france/ile-de-france-latest.osm.pbf
-            official_parkings: true
-          - region: tunisia
-            label: Tunisie
-            url: https://download.geofabrik.de/africa/tunisia-latest.osm.pbf
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.regions.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -47,7 +67,7 @@ jobs:
       - name: Fabriquer le pack
         run: python tools/build_pack.py region.osm.pbf "pack-${{ matrix.region }}.json.gz" "${{ matrix.region }}" tools/parking_tariffs.json
       - name: Tarifs officiels des parkings (base nationale, Ville de Paris)
-        if: matrix.official_parkings
+        if: matrix.group == 'france'
         run: |
           curl -fsSL --retry 4 --retry-delay 20 --retry-all-errors -o bnls.csv \
             https://transport.data.gouv.fr/resources/78899/download || rm -f bnls.csv
@@ -61,9 +81,12 @@ jobs:
         run: |
           python - <<'PY'
           import json, os
+          import gzip
           region = "${{ matrix.region }}"
           path = f"pack-{region}.json.gz"
-          info = {"region": region, "label": "${{ matrix.label }}", "file": path, "bytes": os.path.getsize(path)}
+          bbox = json.load(gzip.open(path)).get("bbox")
+          info = {"region": region, "label": "${{ matrix.label }}", "group": "${{ matrix.group }}", "file": path,
+                  "bytes": os.path.getsize(path), "bbox": bbox}
           json.dump(info, open(f"pack-{region}.info.json", "w"), ensure_ascii=False)
           print(info)
           PY
@@ -104,7 +127,7 @@ jobs:
           built = {info["region"] for info in infos}
           infos += [p for p in previous if p["region"] not in built]
           infos.sort(key=lambda p: p["label"])
-          json.dump({"version": 1, "packs": infos}, open("packs/packs.json", "w"), ensure_ascii=False, indent=1)
+          json.dump({"version": 2, "packs": infos}, open("packs/packs.json", "w"), ensure_ascii=False, indent=1)
           print(open("packs/packs.json").read())
           PY
       - name: Publier dans la release « data »
